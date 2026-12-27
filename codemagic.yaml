@@ -1,0 +1,75 @@
+# Antalya Tramvay Sürücüsü — Codemagic ayarı
+# Depoda bu dosyanın yanında proje.zip durmalı. Uygulama ayarlarında "imza" grubunda ANAHTAR_SIFRE olmalı.
+workflows:
+
+  anahtar:
+    name: 1 - Imza anahtari olustur (yalniz bir kez)
+    instance_type: mac_mini_m2
+    max_build_duration: 15
+    environment:
+      java: 17
+      groups:
+        - imza
+    scripts:
+      - name: Anahtari olustur
+        script: |
+          set +x
+          if [ -n "$ANAHTAR_BASE64" ]; then
+            echo "HATA: Zaten bir anahtarin var. Yenisini yaparsan Play Store guncellemeleri kabul etmez."; exit 1
+          fi
+          if [ "${#ANAHTAR_SIFRE}" -lt 8 ]; then
+            echo "HATA: imza grubundaki ANAHTAR_SIFRE en az 8 karakter olmali."; exit 1
+          fi
+          mkdir -p anahtar
+          keytool -genkeypair -storetype PKCS12 -keystore anahtar/antalya-tramvay.jks -alias upload \
+            -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Antalya Tramvay Surucusu, C=TR" \
+            -storepass:env ANAHTAR_SIFRE -keypass:env ANAHTAR_SIFRE
+          base64 < anahtar/antalya-tramvay.jks | tr -d '\n' > anahtar/ANAHTAR_BASE64.txt
+          echo "Tamam. Asagidaki iki dosyayi indir ve sakla."
+    artifacts:
+      - anahtar/*
+
+  playstore:
+    name: 2 - Play Store AAB olustur
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      java: 17
+      groups:
+        - imza
+    scripts:
+      - name: Projeyi ac
+        script: |
+          sayi=$(find . -maxdepth 1 -name "*.zip" | wc -l | tr -d ' ')
+          if [ "$sayi" -gt 1 ]; then echo "HATA: Depoda birden fazla zip var. Yalniz en yeni proje.zip kalsin."; exit 1; fi
+          if [ "$sayi" -eq 1 ]; then unzip -oq ./*.zip -d proje_acik; fi
+          ayar=$(find . -name settings.gradle -not -path "*/__MACOSX/*" | head -n 1)
+          if [ -z "$ayar" ]; then echo "HATA: proje.zip bulunamadi. codemagic.yaml ile ayni yere yukle."; exit 1; fi
+          ln -sfn "$(cd "$(dirname "$ayar")" && pwd)" "$CM_BUILD_DIR/android_proje"
+          chmod +x android_proje/gradlew
+      - name: Imza anahtarini hazirla
+        script: |
+          set +x
+          if [ -z "$ANAHTAR_BASE64" ] || [ -z "$ANAHTAR_SIFRE" ]; then
+            echo "HATA: imza grubunda ANAHTAR_BASE64 ve ANAHTAR_SIFRE olmali. Once 1 numarali is akisini calistir."; exit 1
+          fi
+          printf '%s' "$ANAHTAR_BASE64" | tr -d ' \r\n' | base64 --decode > "$CM_BUILD_DIR/yukleme.jks"
+          keytool -list -keystore "$CM_BUILD_DIR/yukleme.jks" -storepass:env ANAHTAR_SIFRE -alias upload > /dev/null \
+            || { echo "HATA: Anahtar acilamadi. ANAHTAR_BASE64 eksik yapismis ya da sifre farkli."; exit 1; }
+          echo "ANAHTAR_DOSYASI=$CM_BUILD_DIR/yukleme.jks" >> "$CM_ENV"
+          echo "Anahtar hazir."
+      - name: Android 16 paketlerini hazirla
+        script: |
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > android_proje/local.properties
+          arac="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$arac" ] || arac=sdkmanager
+          (yes || true) | "$arac" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: AAB ve deneme APK dosyasini derle
+        script: |
+          cd android_proje
+          ./gradlew :app:bundleRelease :app:assembleRelease --stacktrace
+          mkdir -p "$CM_BUILD_DIR/cikti"
+          cp app/build/outputs/bundle/release/app-release.aab "$CM_BUILD_DIR/cikti/Antalya-Tramvay-$PROJECT_BUILD_NUMBER.aab"
+          cp app/build/outputs/apk/release/app-release.apk "$CM_BUILD_DIR/cikti/Antalya-Tramvay-$PROJECT_BUILD_NUMBER-deneme.apk"
+    artifacts:
+      - cikti/*

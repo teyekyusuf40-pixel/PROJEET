@@ -47,6 +47,11 @@ workflows:
           if [ -z "$ayar" ]; then echo "HATA: proje.zip bulunamadi. codemagic.yaml ile ayni yere yukle."; exit 1; fi
           ln -sfn "$(cd "$(dirname "$ayar")" && pwd)" "$CM_BUILD_DIR/android_proje"
           chmod +x android_proje/gradlew
+          # Cok oyunculu sunucunun adresi (istege bagli: SUNUCU_ADRESI degiskeni varsa oyunun icine yazilir)
+          if [ -n "$SUNUCU_ADRESI" ]; then
+            printf '%s' "$SUNUCU_ADRESI" | tr -d ' \r\n' > android_proje/app/src/main/assets/www/sunucu.txt
+          fi
+          echo "Sunucu adresi: $(cat android_proje/app/src/main/assets/www/sunucu.txt)"
       - name: Imza anahtarini hazirla
         script: |
           set +x

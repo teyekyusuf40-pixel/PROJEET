@@ -47,7 +47,7 @@ jobs:
         if: always()
         with: {name: goruntu-windows, path: goruntu}
   mac:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
@@ -74,22 +74,58 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: goruntu-mac, path: "${{ runner.temp }}/pc/goruntu"}
-  yayinla:
-    needs: [windows-dene, mac]
+  yayinla-windows:
+    needs: windows-dene
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with: {name: windows, path: y}
+      - name: İndirme sayfasına koy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd y && sha256sum * | tee windows-SHA256.txt
+          printf '%s\n' 'Hobi oyunudur, resmî değildir. Harita verisi © OpenStreetMap katkıcıları.' > /tmp/n.md
+          gh release view bilgisayar-2.5 >/dev/null 2>&1 || gh release create bilgisayar-2.5 --target "$GITHUB_SHA" --latest --title 'Antalya Tram Simulator 2.5 (bilgisayar)' --notes-file /tmp/n.md
+          gh release upload bilgisayar-2.5 * --clobber
+  yayinla-mac:
+    needs: [mac, yayinla-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
       - uses: actions/download-artifact@v4
         with: {name: mac, path: y}
       - name: İndirme sayfasına koy
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          cd y && sha256sum * > SHA256.txt && cat SHA256.txt
-          printf '%s\n' 'Windows ve Mac sürümü. Hobi oyunudur, resmî değildir. Harita verisi © OpenStreetMap katkıcıları.' > /tmp/n.md
-          gh release view bilgisayar-2.5 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            && gh release upload bilgisayar-2.5 * --clobber -R "$GITHUB_REPOSITORY" \
-            || gh release create bilgisayar-2.5 * -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'Antalya Tram Simulator 2.5 (bilgisayar)' --notes-file /tmp/n.md
+          cd y && sha256sum * | tee mac-SHA256.txt
+          printf '%s\n' 'Hobi oyunudur, resmî değildir. Harita verisi © OpenStreetMap katkıcıları.' > /tmp/n.md
+          gh release view bilgisayar-2.5 >/dev/null 2>&1 || gh release create bilgisayar-2.5 --target "$GITHUB_SHA" --latest --title 'Antalya Tram Simulator 2.5 (bilgisayar)' --notes-file /tmp/n.md
+          gh release upload bilgisayar-2.5 * --clobber
+  mac-m-dene:
+    needs: mac
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: tar -xJf bilgisayar-kur.tar.xz
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - uses: actions/download-artifact@v4
+        with: {name: mac, path: indi}
+      - name: M islemcide kur ve oyunu ac
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/oyun indi/*.dmg
+          ditto "/tmp/oyun/Antalya Tram Simulator.app" "$HOME/Applications/Antalya Tram Simulator.app"
+          P="$HOME/Applications/Antalya Tram Simulator.app"; codesign --verify --deep --strict "$P"
+          cp bilgisayar/dene.mjs . && npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1
+          node dene.mjs "$P/Contents/MacOS/Antalya Tram Simulator" mac-m
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: goruntu-mac-m, path: goruntu}

@@ -68,12 +68,9 @@ jobs:
           hdiutil detach /tmp/oyun
           P="$HOME/Applications/Antalya Tram Simulator.app"
           codesign --verify --deep --strict "$P" && lipo -archs "$P/Contents/MacOS/Antalya Tram Simulator"
-          node dene.mjs "$P/Contents/MacOS/Antalya Tram Simulator" mac
+          echo "Intel makinede ekran karti yok; oyun M islemcide denenir"
       - uses: actions/upload-artifact@v4
         with: {name: mac, path: "${{ runner.temp }}/pc/cikti/*.dmg", compression-level: 0, if-no-files-found: error}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: goruntu-mac, path: "${{ runner.temp }}/pc/goruntu"}
   yayinla-windows:
     needs: windows-dene
     runs-on: ubuntu-latest
@@ -92,7 +89,7 @@ jobs:
           gh release view bilgisayar-2.5 >/dev/null 2>&1 || gh release create bilgisayar-2.5 --target "$GITHUB_SHA" --latest --title 'Antalya Tram Simulator 2.5 (bilgisayar)' --notes-file /tmp/n.md
           gh release upload bilgisayar-2.5 * --clobber
   yayinla-mac:
-    needs: [mac, yayinla-windows]
+    needs: [mac-m-dene, yayinla-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -110,7 +107,7 @@ jobs:
           gh release upload bilgisayar-2.5 * --clobber
   mac-m-dene:
     needs: mac
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

@@ -59,7 +59,8 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/pc"
           npm init -y >/dev/null && npm i --no-audit --no-fund @electron/packager@20.3.1 @electron/fuses@2.1.3 playwright-core@1
-          node mac.mjs && ls -la cikti
+          node mac.mjs || for i in 1 2 3 4 5 6; do echo "Paketleme yeniden: $i"; sleep 15; rm -f cikti/*.dmg; hdiutil create -volname "Antalya Tram Simulator" -srcfolder dmg -fs HFS+ -format ULFO -ov cikti/Antalya-Tram-Simulator-Mac.dmg && break; done
+          hdiutil verify cikti/Antalya-Tram-Simulator-Mac.dmg && ls -la cikti
       - name: İndirilen dosyadan kur ve oyunu aç
         run: |
           cd "$RUNNER_TEMP/pc"

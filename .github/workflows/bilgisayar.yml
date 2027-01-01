@@ -1,0 +1,95 @@
+name: Bilgisayar sürümü (Windows ve Mac)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: tar -xJf bilgisayar-kur.tar.xz
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis p7zip-full
+      - run: bash bilgisayar/hazirla.sh "$RUNNER_TEMP/pc" win32-x64
+      - name: Kurulum dosyasını yap
+        run: |
+          cd "$RUNNER_TEMP/pc"
+          npm init -y >/dev/null && npm i --no-audit --no-fund @electron/asar@4.3.4 @electron/fuses@2.1.3 resedit@3.1.1
+          node windows.js
+          cd kur && makensis -V2 kur.nsi && cd ..
+          mv cikti/*.exe cikti/Antalya-Tram-Simulator-Windows.exe && ls -la cikti
+      - uses: actions/upload-artifact@v4
+        with: {name: windows, path: "${{ runner.temp }}/pc/cikti/*.exe", compression-level: 0, if-no-files-found: error}
+  windows-dene:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -c "import tarfile; tarfile.open('bilgisayar-kur.tar.xz').extractall()"
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - uses: actions/download-artifact@v4
+        with: {name: windows, path: indi}
+      - name: Kur ve oyunu aç
+        shell: pwsh
+        run: |
+          Start-Process -Wait -FilePath (Get-ChildItem indi/*.exe).FullName -ArgumentList '/S'
+          $p = "$env:LOCALAPPDATA\Programs\Antalya Tram Simulator\Antalya Tram Simulator.exe"
+          if (!(Test-Path $p)) { throw 'Kurulmadı' }
+          Copy-Item bilgisayar/dene.mjs . ; npm init -y | Out-Null ; npm i --no-audit --no-fund playwright-core@1
+          node dene.mjs $p windows
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: goruntu-windows, path: goruntu}
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - run: tar -xJf bilgisayar-kur.tar.xz
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: bash bilgisayar/hazirla.sh "$RUNNER_TEMP/pc" darwin-arm64 darwin-x64
+      - name: Mac uygulamasını yap
+        run: |
+          cd "$RUNNER_TEMP/pc"
+          npm init -y >/dev/null && npm i --no-audit --no-fund @electron/packager@20.3.1 @electron/fuses@2.1.3 playwright-core@1
+          node mac.mjs && ls -la cikti
+      - name: İndirilen dosyadan kur ve oyunu aç
+        run: |
+          cd "$RUNNER_TEMP/pc"
+          hdiutil attach -nobrowse -mountpoint /tmp/oyun cikti/*.dmg
+          ditto "/tmp/oyun/Antalya Tram Simulator.app" "$HOME/Applications/Antalya Tram Simulator.app"
+          hdiutil detach /tmp/oyun
+          P="$HOME/Applications/Antalya Tram Simulator.app"
+          codesign --verify --deep --strict "$P" && lipo -archs "$P/Contents/MacOS/Antalya Tram Simulator"
+          node dene.mjs "$P/Contents/MacOS/Antalya Tram Simulator" mac
+      - uses: actions/upload-artifact@v4
+        with: {name: mac, path: "${{ runner.temp }}/pc/cikti/*.dmg", compression-level: 0, if-no-files-found: error}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: goruntu-mac, path: "${{ runner.temp }}/pc/goruntu"}
+  yayinla:
+    needs: [windows-dene, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: windows, path: y}
+      - uses: actions/download-artifact@v4
+        with: {name: mac, path: y}
+      - name: İndirme sayfasına koy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd y && sha256sum * > SHA256.txt && cat SHA256.txt
+          printf '%s\n' 'Windows ve Mac sürümü. Hobi oyunudur, resmî değildir. Harita verisi © OpenStreetMap katkıcıları.' > /tmp/n.md
+          gh release view bilgisayar-2.5 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            && gh release upload bilgisayar-2.5 * --clobber -R "$GITHUB_REPOSITORY" \
+            || gh release create bilgisayar-2.5 * -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title 'Antalya Tram Simulator 2.5 (bilgisayar)' --notes-file /tmp/n.md

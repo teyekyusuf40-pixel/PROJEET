@@ -78,3 +78,92 @@ workflows:
           cp app/build/outputs/apk/release/app-release.apk "$CM_BUILD_DIR/cikti/Antalya-Tramvay-$PROJECT_BUILD_NUMBER-deneme.apk"
     artifacts:
       - cikti/*
+
+  # ---------------------------------------------------------------- iPhone
+  ios_deneme:
+    name: 3 - iPhone IPA olustur (imzasiz deneme)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+    scripts:
+      - name: Projeyi ac
+        script: &ios_ac |
+          sayi=$(find . -maxdepth 1 -name "*.zip" | wc -l | tr -d ' ')
+          if [ "$sayi" -gt 1 ]; then echo "HATA: Depoda birden fazla zip var. Yalniz en yeni zip kalsin."; exit 1; fi
+          if [ "$sayi" -eq 1 ]; then unzip -oq ./*.zip -d proje_acik; fi
+          g=$(find proje_acik -name settings.gradle -not -path "*/__MACOSX/*" | head -n 1)
+          if [ -z "$g" ]; then echo "HATA: Zip icinde oyun projesi bulunamadi."; exit 1; fi
+          python3 -m venv /tmp/ortam && /tmp/ortam/bin/pip install -q resvg_py pillow
+          /tmp/ortam/bin/python iphone-kur.py "$(dirname "$g")" ios_proje "$PROJECT_BUILD_NUMBER"
+          xcodebuild -version
+      - name: Imzasiz IPA derle
+        script: |
+          set -o pipefail
+          cd ios_proje
+          xcodebuild -project Antalya.xcodeproj -scheme Antalya -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath "$CM_BUILD_DIR/derleme" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tee "$CM_BUILD_DIR/xcode.log" | tail -n 60
+          mkdir -p "$CM_BUILD_DIR/cikti" "$CM_BUILD_DIR/paket/Payload"
+          cp -R "$CM_BUILD_DIR/derleme/Build/Products/Release-iphoneos/Antalya.app" "$CM_BUILD_DIR/paket/Payload/"
+          cd "$CM_BUILD_DIR/paket"
+          zip -qry "$CM_BUILD_DIR/cikti/Antalya-Tram-$PROJECT_BUILD_NUMBER-imzasiz.ipa" Payload
+          ls -la "$CM_BUILD_DIR/cikti"
+    artifacts:
+      - cikti/*
+      - xcode.log
+
+  ios_anahtar:
+    name: 4 - iPhone imza anahtari olustur (yalniz bir kez)
+    instance_type: mac_mini_m2
+    max_build_duration: 10
+    scripts:
+      - name: Anahtari olustur
+        script: |
+          set +x
+          mkdir -p anahtar
+          ssh-keygen -t rsa -b 2048 -m PEM -N "" -q -C "" -f anahtar/CERTIFICATE_PRIVATE_KEY.txt
+          rm -f anahtar/CERTIFICATE_PRIVATE_KEY.txt.pub
+          echo "Tamam. Dosyayi indir ve sakla, kimseye gonderme. Icindeki yazinin tamamini Codemagic'te CERTIFICATE_PRIVATE_KEY degiskenine yapistir."
+    artifacts:
+      - anahtar/*
+
+  ios_appstore:
+    name: 5 - App Store IPA olustur ve TestFlight'a yukle
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      groups:
+        - apple
+      vars:
+        BUNDLE_ID: com.antalyatramvay.surucu
+    scripts:
+      - name: Apple bilgilerini denetle
+        script: |
+          set +x
+          eksik=""
+          [ -n "$APP_STORE_CONNECT_ISSUER_ID" ] || eksik="$eksik APP_STORE_CONNECT_ISSUER_ID"
+          [ -n "$APP_STORE_CONNECT_KEY_IDENTIFIER" ] || eksik="$eksik APP_STORE_CONNECT_KEY_IDENTIFIER"
+          [ -n "$APP_STORE_CONNECT_PRIVATE_KEY" ] || eksik="$eksik APP_STORE_CONNECT_PRIVATE_KEY"
+          [ -n "$CERTIFICATE_PRIVATE_KEY" ] || eksik="$eksik CERTIFICATE_PRIVATE_KEY"
+          if [ -n "$eksik" ]; then echo "HATA: apple grubunda eksik degisken var:$eksik"; exit 1; fi
+          echo "Apple bilgileri tamam."
+      - name: Projeyi ac
+        script: *ios_ac
+      - name: Sertifika ve profili hazirla
+        script: |
+          set -e
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --strict-match-identifier --create
+          keychain add-certificates
+          xcode-project use-profiles --project "ios_proje/Antalya.xcodeproj"
+      - name: IPA derle
+        script: |
+          xcode-project build-ipa --project "ios_proje/Antalya.xcodeproj" --scheme Antalya --ipa-directory "$CM_BUILD_DIR/cikti"
+      - name: TestFlight'a yukle
+        script: |
+          app-store-connect publish --path "$CM_BUILD_DIR"/cikti/*.ipa
+    artifacts:
+      - cikti/*.ipa
+      - /tmp/xcodebuild_logs/*.log

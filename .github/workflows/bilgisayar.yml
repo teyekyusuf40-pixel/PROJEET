@@ -87,8 +87,8 @@ jobs:
         run: |
           cd y && sha256sum * | tee windows-SHA256.txt
           printf '%s\n' 'Hobi oyunudur, resmî değildir. Harita verisi © OpenStreetMap katkıcıları.' > /tmp/n.md
-          gh release view bilgisayar-2.5 >/dev/null 2>&1 || gh release create bilgisayar-2.5 --target "$GITHUB_SHA" --latest --title 'Antalya Tram Simulator 2.5 (bilgisayar)' --notes-file /tmp/n.md
-          gh release upload bilgisayar-2.5 * --clobber
+          gh release view bilgisayar-2.6 >/dev/null 2>&1 || gh release create bilgisayar-2.6 --target "$GITHUB_SHA" --latest --title 'Antalya Tram Simulator 2.6 (bilgisayar)' --notes-file /tmp/n.md
+          gh release upload bilgisayar-2.6 * --clobber
   yayinla-mac:
     needs: [mac-m-dene, yayinla-windows]
     runs-on: ubuntu-latest
@@ -104,8 +104,8 @@ jobs:
         run: |
           cd y && sha256sum * | tee mac-SHA256.txt
           printf '%s\n' 'Hobi oyunudur, resmî değildir. Harita verisi © OpenStreetMap katkıcıları.' > /tmp/n.md
-          gh release view bilgisayar-2.5 >/dev/null 2>&1 || gh release create bilgisayar-2.5 --target "$GITHUB_SHA" --latest --title 'Antalya Tram Simulator 2.5 (bilgisayar)' --notes-file /tmp/n.md
-          gh release upload bilgisayar-2.5 * --clobber
+          gh release view bilgisayar-2.6 >/dev/null 2>&1 || gh release create bilgisayar-2.6 --target "$GITHUB_SHA" --latest --title 'Antalya Tram Simulator 2.6 (bilgisayar)' --notes-file /tmp/n.md
+          gh release upload bilgisayar-2.6 * --clobber
   mac-m-dene:
     needs: mac
     runs-on: macos-15
